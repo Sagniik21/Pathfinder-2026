@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Dijkstra's Map</title>
+    <style>
+        :root {
+            --bg-color: #e8eaed;
+            --card-bg: #ffffff;
+            --primary: #1a73e8;
+            --text-main: #202124;
+            --node-color: #ea4335;
+            --edge-color: #bdc1c6;
+            --path-color: #34a853;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .controls {
+            background-color: var(--card-bg);
+            padding: 20px 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            z-index: 10;
+        }
+
+        select, button {
+            padding: 10px 15px;
+            font-size: 16px;
+            border-radius: 8px;
+            border: 1px solid #ccc;
+            outline: none;
+        }
+
+        button {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background-color: #1557b0;
+        }
+
+        #distance-display {
+            font-weight: bold;
+            color: var(--path-color);
+            margin-left: 15px;
+        }
+
+        .map-container {
+            position: relative;
+            width: 1000px;
+            height: 600px;
+            background-color: #d1e3f8;
+            border-radius: 16px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.15);
+            overflow: hidden;
+            background-image: radial-gradient(#ffffff 2px, transparent 2px);
+            background-size: 30px 30px;
+        }
+
+        .node {
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            background-color: var(--node-color);
+            border: 3px solid white;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+            cursor: pointer;
+            z-index: 2;
+            transition: transform 0.2s, background-color 0.2s;
+        }
+
+        .node:hover {
+            transform: translate(-50%, -50%) scale(1.2);
+        }
+
+        .node-label {
+            position: absolute;
+            top: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 255, 255, 0.9);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+            pointer-events: none;
+        }
+
+        svg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        .edge {
+            stroke: var(--edge-color);
+            stroke-width: 4;
+            stroke-linecap: round;
+            transition: stroke 0.3s, stroke-width 0.3s;
+        }
+
+        .edge-label {
+            fill: #5f6368;
+            font-size: 14px;
+            font-weight: bold;
+            background: white;
+            text-anchor: middle;
+        }
+
+        .path-active {
+            stroke: var(--path-color);
+            stroke-width: 8;
+            animation: dash 1.5s linear forwards;
+            stroke-dasharray: 1000;
+            stroke-dashoffset: 1000;
+        }
+
+        @keyframes dash {
+            to {
+                stroke-dashoffset: 0;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="controls">
+        <label for="startNode">Start:</label>
+        <select id="startNode" onchange="findPath()"></select>
+        
+        <label for="endNode">Destination:</label>
+        <select id="endNode" onchange="findPath()"></select>
+        
+        <button onclick="findPath()">Find Route</button>
+        <span id="distance-display">Distance: --</span>
+    </div>
+
+    <div class="map-container" id="map">
+        <svg id="svg-layer"></svg>
+    </div>
+
+    <script>
+        const nodes = {
+            'A': { x: 8, y: 50, name: 'A' },
+            'B': { x: 20, y: 20, name: 'B' },
+            'C': { x: 20, y: 80, name: 'C' },
+            'D': { x: 35, y: 35, name: 'D' },
+            'E': { x: 35, y: 65, name: 'E' },
+            'F': { x: 50, y: 15, name: 'F' },
+            'G': { x: 50, y: 50, name: 'G' },
+            'H': { x: 50, y: 85, name: 'H' },
+            'I': { x: 65, y: 35, name: 'I' },
+            'J': { x: 65, y: 65, name: 'J' },
+            'K': { x: 80, y: 15, name: 'K' },
+            'L': { x: 80, y: 50, name: 'L' },
+            'M': { x: 80, y: 85, name: 'M' },
+            'N': { x: 92, y: 35, name: 'N' },
+            'O': { x: 92, y: 65, name: 'O' }
+        };
+
+        const edges = [
+            { source: 'A', target: 'B', weight: 6 },
+            { source: 'A', target: 'D', weight: 4 },
+            { source: 'A', target: 'E', weight: 5 },
+            { source: 'A', target: 'C', weight: 7 },
+            { source: 'B', target: 'F', weight: 8 },
+            { source: 'B', target: 'D', weight: 3 },
+            { source: 'C', target: 'E', weight: 4 },
+            { source: 'C', target: 'H', weight: 9 },
+            { source: 'D', target: 'F', weight: 5 },
+            { source: 'D', target: 'G', weight: 4 },
+            { source: 'D', target: 'E', weight: 3 },
+            { source: 'E', target: 'G', weight: 5 },
+            { source: 'E', target: 'H', weight: 6 },
+            { source: 'F', target: 'K', weight: 7 },
+            { source: 'F', target: 'I', weight: 4 },
+            { source: 'F', target: 'G', weight: 5 },
+            { source: 'G', target: 'I', weight: 4 },
+            { source: 'G', target: 'L', weight: 7 },
+            { source: 'G', target: 'J', weight: 4 },
+            { source: 'G', target: 'H', weight: 5 },
+            { source: 'H', target: 'J', weight: 5 },
+            { source: 'H', target: 'M', weight: 8 },
+            { source: 'I', target: 'K', weight: 3 },
+            { source: 'I', target: 'N', weight: 6 },
+            { source: 'I', target: 'L', weight: 4 },
+            { source: 'I', target: 'J', weight: 5 },
+            { source: 'J', target: 'L', weight: 4 },
+            { source: 'J', target: 'O', weight: 6 },
+            { source: 'J', target: 'M', weight: 5 },
+            { source: 'K', target: 'N', weight: 4 },
+            { source: 'L', target: 'N', weight: 3 },
+            { source: 'L', target: 'O', weight: 4 },
+            { source: 'M', target: 'O', weight: 5 },
+            { source: 'N', target: 'O', weight: 4 }
+        ];
+
+        const mapContainer = document.getElementById('map');
+        const svgLayer = document.getElementById('svg-layer');
+        let clickState = 0;
+
+        function initMap() {
+            const startSelect = document.getElementById('startNode');
+            const endSelect = document.getElementById('endNode');
+            
+            for (let node in nodes) {
+                startSelect.add(new Option(node, node));
+                endSelect.add(new Option(node, node));
+                if(node === 'O') endSelect.value = 'O';
+
+                let n = document.createElement('div');
+                n.className = 'node';
+                n.id = 'node-' + node;
+                n.style.left = nodes[node].x + '%';
+                n.style.top = nodes[node].y + '%';
+                n.innerHTML = `<div class="node-label">${node}</div>`;
+                n.onclick = () => handleNodeClick(node);
+                mapContainer.appendChild(n);
+            }
+
+            edges.forEach(edge => {
+                const n1 = nodes[edge.source];
+                const n2 = nodes[edge.target];
+                
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                line.setAttribute('x1', n1.x + '%');
+                line.setAttribute('y1', n1.y + '%');
+                line.setAttribute('x2', n2.x + '%');
+                line.setAttribute('y2', n2.y + '%');
+                line.setAttribute('class', 'edge');
+                line.setAttribute('id', `edge-${edge.source}-${edge.target}`);
+                svgLayer.appendChild(line);
+
+                const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text.setAttribute('x', ((n1.x + n2.x) / 2) + '%');
+                text.setAttribute('y', ((n1.y + n2.y) / 2) - 1 + '%');
+                text.setAttribute('class', 'edge-label');
+                text.textContent = edge.weight;
+                svgLayer.appendChild(text);
+            });
+        }
+
+        function handleNodeClick(nodeName) {
+            if (clickState === 0) {
+                document.getElementById('startNode').value = nodeName;
+                clickState = 1;
+                
+                document.querySelectorAll('.edge').forEach(l => l.classList.remove('path-active'));
+                document.querySelectorAll('.node').forEach(n => {
+                    n.style.backgroundColor = 'var(--node-color)';
+                    n.style.transform = 'translate(-50%, -50%)';
+                    n.style.zIndex = '2';
+                });
+                
+                let target = document.getElementById('node-' + nodeName);
+                target.style.backgroundColor = '#34a853';
+                target.style.transform = 'translate(-50%, -50%) scale(1.3)';
+                target.style.zIndex = '3';
+                document.getElementById('distance-display').innerText = 'Distance: --';
+            } else {
+                document.getElementById('endNode').value = nodeName;
+                clickState = 0;
+                findPath();
+            }
+        }
+
+        function dijkstra(start, end) {
+            const distances = {};
+            const prev = {};
+            const unvisited = new Set(Object.keys(nodes));
+
+            for (let node in nodes) {
+                distances[node] = Infinity;
+                prev[node] = null;
+            }
+            distances[start] = 0;
+
+            while (unvisited.size > 0) {
+                let currNode = null;
+                for (let node of unvisited) {
+                    if (currNode === null || distances[node] < distances[currNode]) {
+                        currNode = node;
+                    }
+                }
+
+                if (distances[currNode] === Infinity) break;
+                if (currNode === end) break;
+
+                unvisited.delete(currNode);
+
+                const neighbors = edges.filter(e => e.source === currNode || e.target === currNode);
+                for (let edge of neighbors) {
+                    const neighbor = edge.source === currNode ? edge.target : edge.source;
+                    if (unvisited.has(neighbor)) {
+                        const newDist = distances[currNode] + edge.weight;
+                        if (newDist < distances[neighbor]) {
+                            distances[neighbor] = newDist;
+                            prev[neighbor] = currNode;
+                        }
+                    }
+                }
+            }
+
+            const path = [];
+            let current = end;
+            while (current !== null) {
+                path.unshift(current);
+                current = prev[current];
+            }
+
+            return { path, distance: distances[end] };
+        }
+
+        function findPath() {
+            const start = document.getElementById('startNode').value;
+            const end = document.getElementById('endNode').value;
+            
+            document.querySelectorAll('.edge').forEach(line => {
+                line.classList.remove('path-active');
+            });
+            
+            document.querySelectorAll('.node').forEach(n => {
+                n.style.backgroundColor = 'var(--node-color)';
+                n.style.transform = 'translate(-50%, -50%)';
+                n.style.zIndex = '2';
+            });
+
+            const startEl = document.getElementById('node-' + start);
+            startEl.style.backgroundColor = '#34a853';
+            startEl.style.transform = 'translate(-50%, -50%) scale(1.3)';
+            startEl.style.zIndex = '3';
+            
+            const endEl = document.getElementById('node-' + end);
+            endEl.style.backgroundColor = '#fbbc05';
+            endEl.style.transform = 'translate(-50%, -50%) scale(1.3)';
+            endEl.style.zIndex = '3';
+
+            if (start === end) {
+                document.getElementById('distance-display').innerText = `Distance: 0`;
+                return;
+            }
+
+            const result = dijkstra(start, end);
+            document.getElementById('distance-display').innerText = `Distance: ${result.distance}`;
+
+            for (let i = 0; i < result.path.length - 1; i++) {
+                const n1 = result.path[i];
+                const n2 = result.path[i+1];
+                
+                let line = document.getElementById(`edge-${n1}-${n2}`) || document.getElementById(`edge-${n2}-${n1}`);
+                if (line) {
+                    line.classList.add('path-active');
+                }
+            }
+            
+            clickState = 0;
+        }
+
+        window.onload = initMap;
+    </script>
+</body>
+</html>
